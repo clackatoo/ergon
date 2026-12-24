@@ -1,140 +1,142 @@
-# Ergon application operations
+# Ergon
 
-This is the local Rust implementation for Wrenwright, Framewright and Clackatoo. It has no dependencies and starts no tasks. The [design](ERGON_DESIGN.md) and its [effects](ERGON_EFFECTS.md) are beside it. Add this to the workspace manifest, with the commit you want.
+Ergon is a small Rust library for describing what an application can do. You define each operation once, as an ordinary typed value. Menus, command palettes, keyboard shortcuts, scripts, and AI agents can then find and run the same operation, and you can require approval for the risky ones.
+
+It is for people who write interactive applications in Rust, such as editors and developer tools, where one action can start from several places. Without a shared definition, each menu, shortcut, and agent tool tends to get its own copy of the arguments, the checks, and the error handling. Ergon gives them one route to your code. It has no dependencies, uses no unsafe code, and starts no threads or tasks.
+
+Ergon was made for the Clackatoo developer tools.
+
+## Example
+
+This image editor has one operation. Application code runs it directly, and a menu finds it by name and asks for the missing number:
+
+```rust
+use ergon::{
+    Action, Answer, Call, Catalog, Choice, Direct, Failure, Handle, Host, Key, Operation, Prompt,
+    Session,
+};
+
+/// The operation: turn an image by some number of degrees.
+struct Rotate {
+    degrees: u32,
+}
+
+impl Operation for Rotate {
+    const KEY: Key = Key::new("image.rotate", 1);
+    type Target = u32; // Which image to turn.
+    type Output = u32; // Its new angle.
+    type Error = &'static str;
+    type Path = Direct;
+}
+
+struct Editor {
+    image: u32,
+    angle: u32,
+}
+
+impl Host for Editor {
+    type Reply<T> = T;
+    fn ready<T>(&self, value: T) -> T {
+        value
+    }
+}
+
+impl Handle<Rotate> for Editor {
+    fn handle(&mut self, _: Call<'_>, image: u32, rotate: Rotate) -> Answer<Rotate> {
+        if image != self.image {
+            return Err(Failure::Stale);
+        }
+        if !rotate.degrees.is_multiple_of(90) {
+            return Err(Failure::Domain("turn by a multiple of 90 degrees"));
+        }
+        self.angle = (self.angle + rotate.degrees) % 360;
+        Ok(self.angle)
+    }
+}
+
+fn main() {
+    let mut session = Session::new(Editor { image: 7, angle: 0 });
+
+    // Application code calls the operation directly.
+    assert_eq!(session.on(7).invoke(Rotate { degrees: 90 }), Ok(90));
+
+    // A menu finds it by name. The selected image is the context.
+    let mut actions = Catalog::<Editor, u32, u32, u32, &'static str>::default();
+    actions
+        .register(Action::direct("rotate", "Rotate Image", (), |selected: &u32| {
+            Choice::Needs(*selected, Prompt::new("degrees", |degrees| Ok(Rotate { degrees })))
+        }))
+        .unwrap();
+
+    let offer = actions.offer(&session, &7, "rotate").unwrap();
+    assert_eq!(offer.title(), "Rotate Image");
+    assert_eq!(actions.submit(&mut session, offer, None, Some(180)), Ok(270));
+}
+```
+
+## Add it to a project
+
+Ergon needs Rust 1.100 or later. It is not on crates.io, so add it from GitHub, and replace *commit* with the full ID of the commit you want:
 
 ```toml
-[workspace.dependencies]
-ergon = { package = "ergon-ops", git = "file:///home/jack/projects/ergon", rev = "…" }
+[dependencies]
+ergon = { package = "ergon-ops", git = "https://github.com/clackatoo/ergon", rev = "<commit>" }
 ```
 
-In a member crate, use `ergon.workspace = true` under `[dependencies]`. The repository exists only on this machine. The package has not been published.
+## Main ideas
 
-## Importing Ergon
+These terms appear throughout the library:
 
-Use qualified paths such as `ergon::catalog::Action` and `ergon::reviews::ReviewBook` alongside application types. The old `ergon::Draft` is now `ergon::reviews::ReviewDraft`, also available at the root as `ergon::ReviewDraft`. Framewright can keep using `Draft` for its drag preview.
+- An **operation** is a Rust value that describes one thing the application can do. It has a versioned name, a target type, a result type, and an error type.
+- The **target** is what the operation acts on, such as an image or a document. It is chosen when the user picks something, and later changes of focus do not affect it.
+- The **host** is your own type. It holds the state, carries out operations, and decides who can do what.
+- A **session** pairs one host with one caller, such as your own code or an agent. A **binding** is a target kept for later use in that session.
+- A **catalog** lists actions by name. An **offer** is one action, resolved for one moment and ready to preview or submit.
+- A **reviewed operation** is prepared first, and changes nothing until somebody approves that exact proposal.
+- A **receipt** records what became of a request, so that a caller who lost the reply can ask.
+- An **effect report** says what an operation reads, changes, sends, and runs, and how certain that is.
 
-## First edit
+## Documentation
 
-The operation is an ordinary Rust value. A host may answer directly or return its own ticket. A binding keeps the resource chosen when a gesture or dialog started. It cannot follow focus to a different timeline.
+Each page answers a different question:
 
-```rust
-use ergon::{Answer, Call, Direct, Failure, Handle, Host, Key, Operation, Session};
+- [Getting Started](https://github.com/clackatoo/ergon/blob/main/docs/getting-started.md): define an operation, run it, and keep a target for later.
+- [The Action Catalog](https://github.com/clackatoo/ergon/blob/main/docs/catalog.md): build menus and palettes, ask for missing values, and open actions to agents.
+- [Reviewed Operations and Receipts](https://github.com/clackatoo/ergon/blob/main/docs/reviews.md): add an approval step, and recover from a lost reply.
+- [Describing Effects](https://github.com/clackatoo/ergon/blob/main/docs/effects.md): say what an operation does, and check it against a grant.
+- [Routing Keys](https://github.com/clackatoo/ergon/blob/main/docs/routing.md): decide which part of the interface gets a key press.
+- [Host Responsibilities](https://github.com/clackatoo/ergon/blob/main/docs/host.md): what your application must provide, including access checks, async replies, and adapters.
+- [Design Choices](https://github.com/clackatoo/ergon/blob/main/docs/design.md): why the API is the way it is, and what it cannot do.
 
-#[derive(Clone, Copy)]
-struct Timeline(u64);
-struct SetWidth(u32);
-impl Operation for SetWidth {
-    const KEY: Key = Key::new("framewright.timeline.set-width", 1);
-    type Target = Timeline;
-    type Output = u32;
-    type Error = &'static str;
-    type Path = Direct;
-}
+For the reference documentation of every type, run `cargo doc --no-deps --open` in a copy of this repository.
 
-struct Editor { timeline: Timeline, width: u32 }
-impl Host for Editor {
-    type Reply<T> = T;
-    fn ready<T>(&self, value: T) -> T { value }
-}
-impl Handle<SetWidth> for Editor {
-    fn handle(&mut self, _: Call<'_>, target: Timeline, edit: SetWidth) -> Answer<SetWidth> {
-        if target.0 != self.timeline.0 { return Err(Failure::Stale) }
-        if edit.0 == 0 { return Err(Failure::Domain("empty timeline")) }
-        self.width = edit.0;
-        Ok(self.width)
-    }
-}
-let mut app = Session::new(Editor { timeline: Timeline(1), width: 640 });
-let chosen = app.bind::<SetWidth>(Timeline(1)).unwrap();
-assert_eq!(app.invoke(&chosen, SetWidth(1920)), Ok(1920));
-```
+## Status and limits
 
-## From a menu row to an edit
+Ergon is at version 0.1.0. The API is not stable, and a later version can change any part of it. These are the limits most likely to affect you:
 
-Keep the offer while a dialog is open. When a value changes, validate it with `set_input`. For a ready row, go straight to `preview`. The preview borrows the target and operation so the app can draw a prediction without starting work. The following example keeps the clip selected when the menu opened.
+- Every action in one catalog returns the same type. One catalog cannot mix direct and reviewed actions.
+- Catalogs and offers cannot move between threads.
+- Proposals, approvals, and receipts are kept in memory only. A missing receipt never proves that it is safe to try again.
+- `Failure` and two other error types do not implement `std::error::Error`.
+- Ergon has no network protocol and no argument schemas. Connecting an agent or a remote client takes an adapter that you write.
 
-```rust
-use ergon::{Action, Answer, Availability, Call, Catalog, Choice, Direct, Failure,
-            Handle, Host, Key, Operation, Prompt, Session};
+[Design Choices](https://github.com/clackatoo/ergon/blob/main/docs/design.md#limits) has the full list, with workarounds where they exist.
 
-struct Speed { clip: u64, percent: u32 }
-impl Operation for Speed {
-    const KEY: Key = Key::new("video.speed", 1);
-    type Target = u64; // Project
-    type Output = (u64, u32);
-    type Error = &'static str;
-    type Path = Direct;
-}
-struct Editor;
-impl Host for Editor {
-    type Reply<T> = T;
-    fn ready<T>(&self, value: T) -> T { value }
-}
-impl Handle<Speed> for Editor {
-    fn handle(&mut self, _: Call<'_>, project: u64, op: Speed) -> Answer<Speed> {
-        if project != 1 { return Err(Failure::Stale); }
-        if !(5..=2000).contains(&op.percent) { return Err(Failure::Invalid); }
-        Ok((op.clip, op.percent))
-    }
-}
-struct Pick { project: u64, clip: u64, max: u32 }
-struct Percent { max: u32 }
-let mut actions = Catalog::<Editor, Pick, u32, (u64, u32), &'static str, (), Percent>::default();
-actions.register(Action::direct("speed", "Set Speed", (), |pick: &Pick| {
-    let Pick { project, clip, max } = *pick;
-    Choice::Needs(project, Prompt::described(Percent { max }, move |percent| {
-        if !(5..=max).contains(&percent) { return Err(Failure::Domain("out of range")); }
-        Ok(Speed { clip, percent })
-    }))
-})).unwrap();
+## Run the checks
 
-// Preferences can list registered names without creating a session.
-assert_eq!(actions.descriptions().next().unwrap().title, "Set Speed");
-let mut session = Session::new(Editor);
-let mut pick = Pick { project: 1, clip: 8, max: 2000 };
-let mut offer = actions.offer(&session, &pick, "speed").unwrap();
-assert!(matches!(offer.availability(), Availability::Needs(Percent { max: 2000 })));
-assert_eq!(actions.set_input(&session, &mut offer, 15000), Err(Failure::Domain("out of range")));
-pick.clip = 9;
-actions.set_input(&session, &mut offer, 1500).unwrap();
-let (project, edit) = actions.preview::<Speed>(&session, &offer).unwrap();
-assert_eq!((*project, edit.clip, edit.percent), (1, 8, 1500));
-assert_ne!(edit.clip, pick.clip);
-assert_eq!(actions.submit(&mut session, offer, None, None), Ok((8, 1500)));
-```
-
-Each new attempt clears any earlier value, including when validation fails. Retry locally while the offer still exists. Submit with `None` for the exact previewed operation or `Some(value)` to supply a new input in one call. Both forms consume the offer, even on refusal. For a reviewed operation, submission only prepares a proposal.
-
-The prompt decoder now takes `Fn`. Capture reusable evidence and keep decoding free of side effects. Use `Prompt::new("field", decoder)` for a simple name or `Prompt::described(description, decoder)` for an application type such as a choice of tracks. The final type parameter defaults to `String`. The offer keeps its original `Availability::Needs` description throughout the dialog, including after successful validation.
-
-Only trusted local code should use `descriptions()`. It includes hidden actions and skips contextual and permission checks. Use `offer`, `page` or `visit` for a specific caller. Input validation checks `Phase::Bind`, preview checks `Phase::Inspect`, and submission checks `Phase::Invoke` or `Phase::Prepare`. The owner still validates the concrete operation when it runs.
-
-## Framewright contract
-
-The [prompt fixture](tests/action_prompts.rs) covers Set Speed, Move to Track, palette previews and keyboard shortcuts. The [editing fixture](tests/framewright.rs) uses a small linked-clip planner and a channel as a ticket. The [cross-project test](../clackatoo-suite/experiments/operations/domains.rs) separately exercises Framewright 2's real editor via a Clackatoo resource action, a command and CAF's tool test driver.
-
-- **Project edits.** Framewright 3 uses `ProjectId` as the target and carries clip identities and observations inside the edit. Batch steps can refer to different clips and to outputs from earlier steps. Resolve those references in the planner. Submit the entire edit once, with one journal identity.
-- **Gestures.** Keep the original pick and snapshot. Replan the private preview from that snapshot on each move. Release invokes the final edit once. Cancel drops the draft. The session checks only the evidence the operation depends on. An unrelated edit need not end the drag.
-- **Session.** Use `Host::Reply<T> = Pending<T>` for the entire answer. A direct edit yields `Pending<Result<Receipt, ergon::Failure<fw_protocol::Failure>>>` when the domain error is the session's failure type. Map the outer error once at the adapter. Preserve the actor, undo group, invocation identity, exact time representation, limits and durability status at the owner. Use `Session::on(target).with_id(id).invoke(edit)` or `invoke_with_id(&binding, edit, Some(id))`.
-- **Presentation.** Define a type alias for `Catalog<HostType, Context, Input, ResultType, DomainError, Metadata, InputDescription>`. Each catalogue shares a result and input vocabulary. Actions may use different Rust operation and target types. A host with mixed view changes, session requests and edits can use its own result enum. Store presentation groups, key scopes and static argument descriptions in Metadata. Use a cheap, immutable selection and history snapshot as Context.
-- **Discovery.** Register `Action::direct` or `Action::reviewed`. The resolver returns `Choice::Hidden`, `Disabled(reason)`, `Ready(target, args)` or `Needs(target, prompt)`. Use `present` for contextual titles and toggle state. Build external schemas from the same argument description. Adapters enforce their own field, name, size, reserved-word and encoding restrictions.
-- **Packages.** Install a package's owned descriptions together with `Catalog::install`. The host evaluates declarative pick requirements. Choosing a row can queue the actual package call. Removing its registration prevents old rows from invoking a replacement. Recheck package access and generation again on the worker before execution. Accepted work has a separate lifetime.
-- **Keys.** The host's key engine matches bindings. Pass the candidates and ordered layers to `routing::Stack`. A focused text field can retain a typed W. Otherwise a flying gesture can outrank the pointed viewport. Hold releases return to the original target. Keep full native events for text delivery if matching consumed them.
-- **Agent calls.** The trusted adapter chooses a session per actor, retains offers locally and accepts only the expected input. A socket transports a scoped reference and data. A native Rust closure never crosses the wire. Use `Operation::CALLERS` for the maximum exposure, `Action::expose` for the external spelling and `Host::allows` for current grants. Typed calls bypass the catalogue, so the handler must always verify concrete targets, arguments, nested batch steps and grants at publication. Never trust an actor field in a payload.
-- **Review.** A reviewed action returns a private `Prepared<O>` with its planned effects. Only the owner issues a decision. Commit consumes it after revalidation. A revised proposal needs fresh approval. Use a separate presentation for review decisions.
-- **Recovery.** The optional books are in memory. Reserve a canonical request before dispatch. Check `ReceiptBook::begin` before consuming approval so a replay can retrieve its prior receipt. Use a unique epoch per book, cap outstanding work and retain unresolved records. Bound private proposals with the owner's admission policy and `ReviewBook::retain`. Keep review consumption and actual publication under the same owner lock. Durable edits need the native transaction journal for restart recovery. A missing receipt never proves a retry is safe.
-- **Effects.** Use `Inspect` for optional typed evidence. Unknown coverage is the default. An owner must enforce any bound it advertises. Scope comparison supplies evidence for a policy. The application still decides whether to allow, refuse or ask.
-
-## Verification
-
-From this repository's root run the following. The Unix socket test needs permission for a local socket pair.
+The repository pins its compiler version. The scripts need Python 3. Run these commands from the root of the repository:
 
 ```sh
-cargo test --locked --offline
-cargo clippy --locked --offline --all-targets -- -D warnings
+cargo fmt --check
+cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
+RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
 python3 checks/check_api.py
 python3 checks/effect_model.py
-cargo run --locked --offline --release --example catalog_cost
 ```
 
-The performance probe measures cheap in-process work in 31 batches. Use 0.5 ms per 500 actions as an initial catalogue budget on the development machine. It excludes drawing, actual media planning, sandbox execution and socket traffic. The reported percentile is over batch means. See the [experiment instructions](../clackatoo-suite/experiments/operations/README.md) for the separate cross-project test.
+`check_api.py` compiles and runs the examples in `docs/`, and confirms that the compiler rejects the ones marked as mistakes. `effect_model.py` checks the rules for comparing effects. To measure the cost of typed calls and catalog lookups on your own machine, run `cargo run --locked --release --example catalog_cost`.
+
+## License
+
+Ergon is available under the terms of either the [MIT license](https://github.com/clackatoo/ergon/blob/main/LICENSE-MIT) or the [Apache License, Version 2.0](https://github.com/clackatoo/ergon/blob/main/LICENSE-APACHE): MIT or Apache-2.0, at your option.
