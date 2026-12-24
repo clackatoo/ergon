@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 
 here = Path(__file__).resolve().parent
-design = "\n".join((here.parents[1] / name).read_text()
+design = "\n".join((here.parent / name).read_text()
                    for name in ("ERGON_DESIGN.md", "ERGON_EFFECTS.md"))
 blocks = re.findall(r"^```rust(?:,compile_fail,(E[0-9]+))?\n(.*?)^```$", design, re.S | re.M)
 assert blocks and any(error for error, _ in blocks)
@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
     library = Path(tmp) / "libergon.rlib"
     subprocess.run(["rustc", "--edition=2024", "--crate-type=rlib", "--crate-name=ergon",
-                    str(here.parents[1] / "crates/ergon-ops/src/lib.rs"), "-o", str(library)], check=True)
+                    str(here.parent / "src/lib.rs"), "-o", str(library)], check=True)
 
     def check(body="", error=""):
         path.write_text(source + "\n" + body)

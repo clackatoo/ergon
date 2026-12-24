@@ -1,8 +1,8 @@
 # Ergon · application operations
 
-**Local implementation, 23 December 2026.** [ergon-ops](crates/ergon-ops/README.md) builds as `ergon`. These examples compile against that crate. The surrounding discussion also records integration requirements for individual owners and adapters. Durable storage, application-specific permissions, wire schemas and service integration remain host work. No package has been published.
+**Local implementation, 23 December 2026.** [ergon-ops](README.md) builds as `ergon`. These examples compile against that crate. The surrounding discussion also records integration requirements for individual owners and adapters. Durable storage, application-specific permissions, wire schemas and service integration remain host work. No package has been published.
 
-[Investigation and working prototype](experiments/operations/README.md) · [Agent acceptance workflow](AGENT_WORKSPACES.md#the-acceptance-workflow) · [Vigil semantics](VIGIL_DESIGN.md)
+[Investigation and working prototype](../clackatoo-suite/experiments/operations/README.md) · [Agent acceptance workflow](../clackatoo-suite/AGENT_WORKSPACES.md#the-acceptance-workflow) · [Vigil semantics](../clackatoo-suite/VIGIL_DESIGN.md)
 
 ## Start with a call
 
@@ -30,7 +30,7 @@ Use `on` for immediate calls. Keep a typed binding when the user, script or agen
 
 ## The operation is the argument type
 
-The most useful simplification from the [experiment](experiments/operations/domains.rs) is removing the separate input type and moving the implementation off the operation. One application can implement the operation locally while another forwards it. A public contract can live in a small shared module without importing either application.
+The most useful simplification from the [experiment](../clackatoo-suite/experiments/operations/domains.rs) is removing the separate input type and moving the implementation off the operation. One application can implement the operation locally while another forwards it. A public contract can live in a small shared module without importing either application.
 
 ```rust
 struct Resize {
@@ -300,13 +300,13 @@ Keep the base contract usable with core Rust types. Separate optional catalogue,
 
 The host integration will need constructors for owner-issued evidence and decisions, a versioned codec for each exported operation and a mapping from native errors into safe public detail. Keep these behind the owner's integration boundary. Rust privacy alone cannot authenticate an issuer across a transport.
 
-The [host fixtures](experiments/operations/api.rs) supply example application types. The checker compiles the library from source. Run `python3 experiments/operations/check_api.py` to type-check the Rust blocks here and verify that each misuse below fails compilation. Runtime acceptance still requires the following checks.
+The [host fixtures](checks/api.rs) supply example application types. The checker compiles the library from source. Run `python3 checks/check_api.py` to type-check the Rust blocks here and verify that each misuse below fails compilation. Runtime acceptance still requires the following checks.
 
 1. Present a single setting in Classic, ADE, the command palette and GCSL. Confirm the same values, validation, scope and completion. Check that registering it has no effect on agent visibility.
-2. Repeat the [three-surface Framewright test](experiments/operations/domains.rs) against the proposed API. Switch focus, withdraw access, reuse a binding after registration replacement and verify the same undo history.
+2. Repeat the [three-surface Framewright test](../clackatoo-suite/experiments/operations/domains.rs) against the proposed API. Switch focus, withdraw access, reuse a binding after registration replacement and verify the same undo history.
 3. Run the two-client workspace review with a stale generation, concurrent approvals, a lost commit reply, daemon restart and an expired receipt. Verify exact publication count and recovery of unrelated drafts.
 4. Exercise independent follow and stop across two sessions, including late output, a superseded attempt, provider loss and a caller disconnect during admission. Test CAF's foreground tool and detached activity paths separately.
-5. Compare direct Rust execution, typed binding, cached discovery, fresh discovery and boundary conversion. Record allocations, first call, steady state and tail latency. Check agent parity separately under the [existing plan](AGENT_WORKSPACES.md#proposed-parity-checks). The earlier tracker timings measure only Vigil bookkeeping.
+5. Compare direct Rust execution, typed binding, cached discovery, fresh discovery and boundary conversion. Record allocations, first call, steady state and tail latency. Check agent parity separately under the [existing plan](../clackatoo-suite/AGENT_WORKSPACES.md#proposed-parity-checks). The earlier tracker timings measure only Vigil bookkeeping.
 
 ### Cases the compiler should reject
 

@@ -716,7 +716,7 @@ mod tests {
         (0..=UNIVERSE).filter(move |&x| subset(lower, x) && subset(x, upper))
     }
 
-    // Ports experiments/operations/effect_model.py.
+    // Ports checks/effect_model.py.
     #[test]
     fn scope_decisions_match_the_model() {
         let (mut checks, mut shortcuts) = (0, 0);

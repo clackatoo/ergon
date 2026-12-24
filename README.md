@@ -1,13 +1,13 @@
 # Ergon application operations
 
-This is the local Rust implementation for Framewright and Clackatoo. It has no dependencies and starts no tasks. From the Framewright 3 workspace root, add this to the workspace manifest.
+This is the local Rust implementation for Wrenwright, Framewright and Clackatoo. It has no dependencies and starts no tasks. The [design](ERGON_DESIGN.md) and its [effects](ERGON_EFFECTS.md) are beside it. Add this to the workspace manifest, with the commit you want.
 
 ```toml
 [workspace.dependencies]
-ergon = { package = "ergon-ops", path = "../clackatoo-suite/crates/ergon-ops" }
+ergon = { package = "ergon-ops", git = "file:///home/jack/projects/ergon", rev = "…" }
 ```
 
-In a member crate, use `ergon.workspace = true` under `[dependencies]`. This development path requires both checkouts. The package has not been published.
+In a member crate, use `ergon.workspace = true` under `[dependencies]`. The repository exists only on this machine. The package has not been published.
 
 ## Importing Ergon
 
@@ -111,7 +111,7 @@ Only trusted local code should use `descriptions()`. It includes hidden actions 
 
 ## Framewright contract
 
-The [prompt fixture](tests/action_prompts.rs) covers Set Speed, Move to Track, palette previews and keyboard shortcuts. The [editing fixture](tests/framewright.rs) uses a small linked-clip planner and a channel as a ticket. The [cross-project test](../../experiments/operations/domains.rs) separately exercises Framewright 2's real editor via a Clackatoo resource action, a command and CAF's tool test driver.
+The [prompt fixture](tests/action_prompts.rs) covers Set Speed, Move to Track, palette previews and keyboard shortcuts. The [editing fixture](tests/framewright.rs) uses a small linked-clip planner and a channel as a ticket. The [cross-project test](../clackatoo-suite/experiments/operations/domains.rs) separately exercises Framewright 2's real editor via a Clackatoo resource action, a command and CAF's tool test driver.
 
 - **Project edits.** Framewright 3 uses `ProjectId` as the target and carries clip identities and observations inside the edit. Batch steps can refer to different clips and to outputs from earlier steps. Resolve those references in the planner. Submit the entire edit once, with one journal identity.
 - **Gestures.** Keep the original pick and snapshot. Replan the private preview from that snapshot on each move. Release invokes the final edit once. Cancel drops the draft. The session checks only the evidence the operation depends on. An unrelated edit need not end the drag.
@@ -127,14 +127,14 @@ The [prompt fixture](tests/action_prompts.rs) covers Set Speed, Move to Track, p
 
 ## Verification
 
-From the suite root run the following. The Unix socket test needs permission for a local socket pair.
+From this repository's root run the following. The Unix socket test needs permission for a local socket pair.
 
 ```sh
-cargo test --locked --offline -p ergon-ops
-cargo clippy --locked --offline -p ergon-ops --all-targets -- -D warnings
-python3 experiments/operations/check_api.py
-python3 experiments/operations/effect_model.py
-cargo run --locked --offline --release -p ergon-ops --example catalog_cost
+cargo test --locked --offline
+cargo clippy --locked --offline --all-targets -- -D warnings
+python3 checks/check_api.py
+python3 checks/effect_model.py
+cargo run --locked --offline --release --example catalog_cost
 ```
 
-The performance probe measures cheap in-process work in 31 batches. Use 0.5 ms per 500 actions as an initial catalogue budget on the development machine. It excludes drawing, actual media planning, sandbox execution and socket traffic. The reported percentile is over batch means. See the [experiment instructions](../../experiments/operations/README.md) for the separate cross-project test.
+The performance probe measures cheap in-process work in 31 batches. Use 0.5 ms per 500 actions as an initial catalogue budget on the development machine. It excludes drawing, actual media planning, sandbox execution and socket traffic. The reported percentile is over batch means. See the [experiment instructions](../clackatoo-suite/experiments/operations/README.md) for the separate cross-project test.

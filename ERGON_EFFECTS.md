@@ -1,6 +1,6 @@
 # Ergon · describing effects
 
-Design exploration, 23 December 2026. This refines [the operation API](ERGON_DESIGN.md). The examples compile against [the local crate](crates/ergon-ops/README.md). The applications still use their existing APIs.
+Design exploration, 23 December 2026. This refines [the operation API](ERGON_DESIGN.md). The examples compile against [the local crate](README.md). The applications still use their existing APIs.
 
 ## What would a person want to know?
 
@@ -110,13 +110,13 @@ An owner can admit an operation automatically only when the applicable policy, a
 
 For example, allow a build to update anything in its private scratch directory only if the owner can enforce that boundary. The choice of working directory alone provides no such assurance. A local classifier may recommend a decision when policy allows discretion. It cannot establish an absent effect, override a denial or mint a review approval.
 
-[The finite model](experiments/operations/effect_model.py) enumerates four independent effects and compares the scope rule with every possible effect set consistent with the supplied evidence. All 1,296 decisions and 6,561 pairs of composed plans passed. Checking only the listed requirements would incorrectly clear 369 cases. This is a constructed state space, with honest, current evidence. It measures neither application behaviour nor classifier accuracy. It omits ordering, resource aliases, quantities and runtime enforcement. Repeated charges, for instance, must be added even when they have identical targets.
+[The finite model](checks/effect_model.py) enumerates four independent effects and compares the scope rule with every possible effect set consistent with the supplied evidence. All 1,296 decisions and 6,561 pairs of composed plans passed. Checking only the listed requirements would incorrectly clear 369 cases. This is a constructed state space, with honest, current evidence. It measures neither application behaviour nor classifier accuracy. It omits ordering, resource aliases, quantities and runtime enforcement. Repeated charges, for instance, must be added even when they have identical targets.
 
 ## Making the description match execution
 
 Use the owner's existing resolved plan as the source of both the description and execution. Avoid reimplementing a matcher, file resolver or command parser in the reviewer.
 
-1. **Clackatoo.** [Replacement preparation](clackd/src/unix/buffers/search/replace.rs) may recheck a whole scope even when the eventual edit touches a few documents. [File operations](clackd/src/unix/buffers/transactions/resources.rs) can acquire related edits from language services. Derive the publication plan after expansion from the current selected groups and private revisions. [Commit](clackd/src/unix/buffers/transactions.rs) checks the review generation and target versions. Distinguish recovery checkpoints from writes to project files.
+1. **Clackatoo.** [Replacement preparation](../clackatoo-suite/clackd/src/unix/buffers/search/replace.rs) may recheck a whole scope even when the eventual edit touches a few documents. [File operations](../clackatoo-suite/clackd/src/unix/buffers/transactions/resources.rs) can acquire related edits from language services. Derive the publication plan after expansion from the current selected groups and private revisions. [Commit](../clackatoo-suite/clackd/src/unix/buffers/transactions.rs) checks the review generation and target versions. Distinguish recovery checkpoints from writes to project files.
 2. **Framewright.** Calculate old and new settings once. Have the editor validate and apply that same change. On a stale version, refresh the comparison before using an approval tied to the old settings. Record the history step separately from the prediction that an inverse will be available.
 3. **Agent and shell work.** Record the exact attempt, project view and execution environment. Starting an agent can spend provider usage and disclose material even with every file tool disabled. A future tool request can have its own independent effect check. Treat any side effects beyond the managed boundary as unresolved unless the owner can constrain them.
 
