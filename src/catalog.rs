@@ -13,6 +13,34 @@ mod tests;
 
 use bound::{Bound, Captured, Row};
 
+/// What a resolver looks at to answer for one moment, such as what is selected.
+///
+/// Any owned type is its own context, so most applications never name this trait. To lend a resolver
+/// something borrowed, such as the application's live state, implement it for a marker:
+///
+/// ```
+/// use ergon::Context;
+/// struct App { clips: Vec<u32> }
+/// struct Looking<'a> { app: &'a App, clip: u32 }
+///
+/// trait Borrowed {}
+/// impl Context for dyn Borrowed {
+///     type At<'a> = Looking<'a>;
+/// }
+/// // Its actions are then registered in a `Catalog<Host, dyn Borrowed, …>`.
+/// fn length(cx: &<dyn Borrowed as Context>::At<'_>) -> u32 { cx.app.clips[cx.clip as usize] }
+/// assert_eq!(length(&Looking { app: &App { clips: vec![7, 9] }, clip: 1 }), 9);
+/// ```
+///
+/// The marker is unsized because every sized type already has its own implementation.
+pub trait Context {
+    /// The value a resolver is handed.
+    type At<'a>;
+}
+impl<T: 'static> Context for T {
+    type At<'a> = T;
+}
+
 /// A cheap host decision for the current context. Capture identities here,
 /// leaving expensive work (including all package calls) for dispatch.
 ///
@@ -87,7 +115,10 @@ pub struct Presentation {
 
 type Selected<H, I, R, E> = Box<dyn Bound<H, I, R, E>>;
 type Resolve<H, C, I, R, E, D> =
-    dyn Fn(&C) -> Option<(Availability<E, D>, Option<Selected<H, I, R, E>>)>;
+    dyn for<'a, 'b> Fn(
+        &'a <C as Context>::At<'b>,
+    ) -> Option<(Availability<E, D>, Option<Selected<H, I, R, E>>)>;
+type Present<C> = dyn for<'a, 'b> Fn(&'a <C as Context>::At<'b>) -> Presentation;
 type Access<H, E> = for<'a> fn(
     &Session<H>,
     Phase,
@@ -98,7 +129,7 @@ type Access<H, E> = for<'a> fn(
 /// Owned action metadata. M can include grouping, key scopes, schemas and
 /// help text. Multiple presentations may invoke the same operation. D describes
 /// a missing value for the current context.
-pub struct Action<H: Host, C, I, R, E, M = (), D = String> {
+pub struct Action<H: Host, C: Context + ?Sized, I, R, E, M = (), D = String> {
     name: Arc<str>,
     title: Arc<str>,
     metadata: Arc<M>,
@@ -107,18 +138,20 @@ pub struct Action<H: Host, C, I, R, E, M = (), D = String> {
     ty: TypeId,
     phase: Phase,
     access: Access<H, E>,
-    present: Box<dyn Fn(&C) -> Presentation>,
+    present: Box<Present<C>>,
     resolve: Box<Resolve<H, C, I, R, E, D>>,
 }
 
-impl<H: Host + 'static, C, I: 'static, R, E: 'static, M, D> Action<H, C, I, R, E, M, D> {
+impl<H: Host + 'static, C: Context + ?Sized, I: 'static, R, E: 'static, M, D>
+    Action<H, C, I, R, E, M, D>
+{
     /// Register a direct operation. The resolver is evaluated on the presenting
     /// thread and must be cheap, side-effect free and safe to call repeatedly.
     pub fn direct<O>(
         name: impl Into<Arc<str>>,
         title: impl Into<Arc<str>>,
         metadata: M,
-        resolve: impl Fn(&C) -> Choice<O, I, D> + 'static,
+        resolve: impl Fn(&C::At<'_>) -> Choice<O, I, D> + 'static,
     ) -> Self
     where
         O: Operation<Path = Direct, Output = R, Error = E> + 'static,
@@ -132,7 +165,7 @@ impl<H: Host + 'static, C, I: 'static, R, E: 'static, M, D> Action<H, C, I, R, E
         name: impl Into<Arc<str>>,
         title: impl Into<Arc<str>>,
         metadata: M,
-        resolve: impl Fn(&C) -> Choice<O, I, D> + 'static,
+        resolve: impl Fn(&C::At<'_>) -> Choice<O, I, D> + 'static,
         phase: Phase,
         run: impl Fn(&mut H, Call<'_>, O::Target, O) -> H::Reply<Result<R, Failure<E>>> + Copy + 'static,
     ) -> Self
@@ -140,7 +173,7 @@ impl<H: Host + 'static, C, I: 'static, R, E: 'static, M, D> Action<H, C, I, R, E
         O: Operation<Error = E> + 'static,
         O::Target: 'static,
     {
-        let resolver = move |cx: &C| {
+        let resolver = move |cx: &C::At<'_>| {
             let (state, target, args, decode) = match resolve(cx) {
                 Choice::Hidden => return None,
                 Choice::Disabled(e) => return Some((Availability::Disabled(e), None)),
@@ -179,13 +212,13 @@ impl<H: Host + 'static, C, I: 'static, R, E: 'static, M, D> Action<H, C, I, R, E
         self
     }
     /// Compute a contextual title or check mark from a cheap snapshot.
-    pub fn present(mut self, f: impl Fn(&C) -> Presentation + 'static) -> Self {
+    pub fn present(mut self, f: impl Fn(&C::At<'_>) -> Presentation + 'static) -> Self {
         self.present = Box::new(f);
         self
     }
 }
 
-impl<H: Host + 'static, C, I: 'static, O: Reviewable + 'static, M, D>
+impl<H: Host + 'static, C: Context + ?Sized, I: 'static, O: Reviewable + 'static, M, D>
     Action<H, C, I, Prepared<O>, O::Error, M, D>
 where
     H: Review<O>,
@@ -197,7 +230,7 @@ where
         name: impl Into<Arc<str>>,
         title: impl Into<Arc<str>>,
         metadata: M,
-        resolve: impl Fn(&C) -> Choice<O, I, D> + 'static,
+        resolve: impl Fn(&C::At<'_>) -> Choice<O, I, D> + 'static,
     ) -> Self {
         Self::new(name, title, metadata, resolve, Phase::Prepare, H::prepare)
     }
@@ -296,12 +329,12 @@ pub type Offers<H, I, R, E, M = (), D = String> = Result<Page<Offer<H, I, R, E, 
 
 /// A deterministic catalogue with atomic package registration and removal.
 /// No sandbox or remote code executes during discovery.
-pub struct Catalog<H: Host, C, I, R, E, M = (), D = String> {
+pub struct Catalog<H: Host, C: Context + ?Sized, I, R, E, M = (), D = String> {
     entries: Entries<H, C, I, R, E, M, D>,
     aliases: BTreeMap<(Caller, String), Arc<str>>,
     revision: Arc<()>,
 }
-impl<H: Host, C, I, R, E, M, D> Default for Catalog<H, C, I, R, E, M, D> {
+impl<H: Host, C: Context + ?Sized, I, R, E, M, D> Default for Catalog<H, C, I, R, E, M, D> {
     fn default() -> Self {
         Self {
             entries: BTreeMap::new(),
@@ -326,7 +359,7 @@ pub struct Page<T> {
     pub next: Option<Cursor>,
 }
 
-impl<H: Host, C, I, R, E, M, D> Catalog<H, C, I, R, E, M, D> {
+impl<H: Host, C: Context + ?Sized, I, R, E, M, D> Catalog<H, C, I, R, E, M, D> {
     /// Register one action and return its removal handle.
     pub fn register(
         &mut self,
@@ -416,7 +449,12 @@ impl<H: Host, C, I, R, E, M, D> Catalog<H, C, I, R, E, M, D> {
     }
 
     /// Look up a public spelling in this caller's namespace only.
-    pub fn offer(&self, s: &Session<H>, cx: &C, alias: &str) -> Option<Offer<H, I, R, E, M, D>> {
+    pub fn offer(
+        &self,
+        s: &Session<H>,
+        cx: &C::At<'_>,
+        alias: &str,
+    ) -> Option<Offer<H, I, R, E, M, D>> {
         if !valid_name(alias) {
             return None;
         }
@@ -428,7 +466,7 @@ impl<H: Host, C, I, R, E, M, D> Catalog<H, C, I, R, E, M, D> {
     fn resolve(
         e: &Installed<Action<H, C, I, R, E, M, D>>,
         s: &Session<H>,
-        cx: &C,
+        cx: &C::At<'_>,
     ) -> Option<Offer<H, I, R, E, M, D>> {
         let a = &e.action;
         let alias = a.aliases.get(&s.caller())?;
@@ -453,7 +491,7 @@ impl<H: Host, C, I, R, E, M, D> Catalog<H, C, I, R, E, M, D> {
     pub fn visit<B>(
         &self,
         s: &Session<H>,
-        cx: &C,
+        cx: &C::At<'_>,
         mut visit: impl FnMut(Offer<H, I, R, E, M, D>) -> std::ops::ControlFlow<B>,
     ) -> std::ops::ControlFlow<B> {
         for entry in self.entries.values() {
@@ -468,7 +506,7 @@ impl<H: Host, C, I, R, E, M, D> Catalog<H, C, I, R, E, M, D> {
     pub fn page(
         &self,
         s: &Session<H>,
-        cx: &C,
+        cx: &C::At<'_>,
         after: Option<Cursor>,
         limit: usize,
     ) -> Offers<H, I, R, E, M, D> {
