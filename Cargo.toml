@@ -1,0 +1,10 @@
+[package]
+name = "ergon-ops"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+description = "Typed application operations, action discovery and reviewed publication"
+
+[lib]
+name = "ergon"
