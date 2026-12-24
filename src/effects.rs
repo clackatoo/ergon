@@ -117,7 +117,7 @@ pub struct Transfer {
 /// alone says little about what will run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Execution {
-    /// Identity of the executable.
+    /// Identity of the resolved program, including its arguments.
     pub program: ResourceId,
     /// Execution context, including its isolation boundary.
     pub environment: ResourceId,
@@ -950,7 +950,7 @@ mod tests {
         new_size: (u32, u32),
     }
 
-    // The next two functions are copied from ERGON_EFFECTS.md.
+    // The next two functions are copied from docs/effects.md.
     fn resize_summary(inspection: &Inspection<ResizeFacts>) -> Option<String> {
         let Evidence::Known(facts) = inspection.facts() else {
             return None;

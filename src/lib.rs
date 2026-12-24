@@ -18,13 +18,6 @@
 //!
 //! The root also reexports every public item except those in [`routing`], so
 //! `ergon::ReviewBook` and `ergon::reviews::ReviewBook` are the same type.
-//!
-//! # Migrating from `Draft`
-//!
-//! `ergon::Draft` is now [`ReviewDraft`]. Its parameters, fields and methods are
-//! unchanged, so replacing the name is enough. There is no alias, which leaves
-//! `Draft` free for a host's own type when both crates are imported with `*`.
-//! Such an import of this crate now brings in the module names as well.
 #![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]

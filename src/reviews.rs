@@ -5,9 +5,8 @@
 //! same lock as the publication target, and hold it from
 //! [`commit`](ReviewBook::commit) until the returned data is published.
 //!
-//! A [`ReviewDraft`] is what the owner files for one generation. It was called
-//! `Draft` until that clashed with hosts that use the word for an edit still
-//! being decided. Such a host can put its own `Draft` in [`ReviewDraft::data`].
+//! A [`ReviewDraft`] is what the owner files for one generation. A host with its
+//! own type for an edit still being decided can put it in [`ReviewDraft::data`].
 
 use std::{collections::BTreeMap, marker::PhantomData, sync::Arc};
 
@@ -16,7 +15,10 @@ use crate::{Effects, Failure, Operation, Planned, Reviewable};
 /// Identifies one generation of a proposal within its book.
 ///
 /// Include it in the canonical request given to a receipt book, so that a retry
-/// still matches after the proposal is published. It confers no authority.
+/// still matches after the proposal is published. Two books can issue equal IDs.
+/// If they share a receipt book, the request must also say which book it means.
+/// The operation key does that if each operation has one review book. The ID
+/// confers no authority.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ReviewId {
     proposal: u64,
